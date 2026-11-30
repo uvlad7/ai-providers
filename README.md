@@ -1,0 +1,97 @@
+# AI Provider Wrapper Installer
+
+A dependency-free Python 3 installer for isolated Kimi and Z.ai profiles in
+Codex and Claude Code on macOS and Linux.
+
+It prompts for:
+
+- Kimi, Z.ai, or both;
+- Coding Plan versus pay-as-you-go API usage;
+- an API key without echoing it to the terminal;
+- whether to load the generated wrappers from the appropriate shell rc file.
+
+It uses the current shell when available; otherwise it defaults to `~/.zshrc`
+on macOS and `~/.bashrc` on Linux. It does not add keys to either rc file.
+
+## Run
+
+```bash
+python3 install_ai_provider_wrappers.py
+```
+
+Use an explicit shell file or skip shell configuration:
+
+```bash
+python3 install_ai_provider_wrappers.py --shell-rc ~/.zshrc
+python3 install_ai_provider_wrappers.py --no-shell-rc
+```
+
+To test without touching your real configuration, point `HOME` at a disposable
+directory. Every destination, including those in generated files, is under
+`$HOME`:
+
+```bash
+test_home=$(mktemp -d)
+HOME="$test_home" python3 install_ai_provider_wrappers.py
+
+# Later, test a generated sync wrapper against the same disposable home:
+HOME="$test_home" bash -c '. "$HOME/.config/ai-providers/wrappers.sh"; claude-kimi-sync'
+```
+
+## What it writes
+
+- `~/.config/ai-providers/keys.env` — owner-only API keys
+- `~/.config/ai-providers/wrappers.sh` — `codex-kimi`, `claude-kimi`,
+  `codex-zai`, and `claude-zai` where supported
+- `~/.codex/kimi.config.toml` / `~/.codex/zai.config.toml` and model catalogs
+- isolated Claude state in `~/.claude-kimi` / `~/.claude-zai`
+
+The Claude state copy deliberately excludes credentials, sessions, history,
+caches, and daemon state.
+
+## Overwriting
+
+All questions come before any write. Existing files that would change are listed
+with a diff (never for `keys.env`) and need one confirmation; **No** is the
+default. Each is backed up as `<name>.bak.<UTC time>`. Identical files are left
+alone.
+
+- Installing one provider keeps the other's keys and wrappers.
+- Extra tables in a Codex profile, such as `[tui]` and `[hooks.state]`, are kept.
+  Other hand edits are replaced and show up in the diff.
+
+## Claude state
+
+For a new isolated state directory the installer either copies your `~/.claude`
+setup or starts empty. An existing directory is left untouched until you run
+`claude-kimi-sync` or `claude-zai-sync`.
+
+Sync never deletes destination-only files, but **it does overwrite matching
+ones**, including `settings.json`. Symlinks are copied as symlinks. Credentials,
+sessions, history, caches and daemon state are excluded. `~/.claude.json` is
+merged into the provider's `.claude.json` (previous version kept as
+`.claude.json.bak`) without `oauthAccount` or `primaryApiKey`.
+
+## Provider notes
+
+Kimi Coding Plan and Kimi Platform both support the endpoints used by Codex and
+Claude Code. The installer lists the models your key can use (`GET
+/v1/models`). The Codex catalog takes its context windows from that response,
+because Coding Plan limits depend on the membership tier; Platform (pay-as-you-go)
+profiles also take image support from it, include every listed model and ask
+which one is the default. Claude's lighter slots use `kimi-k3`, and the Fable
+slot `kimi-k3.1-pro-highspeed`, when listed; otherwise the default. The Claude
+context limit is the smallest among the slot models, up to 256K.
+
+For Coding Plans and Z.ai, a model list does not show what your plan may use, so
+the installer offers to send each model a tiny request on both endpoints (this
+uses a little quota). A model refused on either endpoint is left out of both
+tools, and a Claude slot that pointed to it falls back to your default model. Rate limits and other errors only warn.
+
+All endpoints are the global ones (`api.kimi.ai`, `api.moonshot.ai`,
+`api.z.ai`), not the mainland China ones.
+
+Z.ai supports the Responses and Anthropic endpoints required by the wrappers.
+For Coding Plan use, create the key under [Personal Coding Plan → My
+Plan](https://z.ai/manage-apikey/coding-plan/personal/my-plan), not **Standard
+API Key**.
