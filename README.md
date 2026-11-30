@@ -3,6 +3,10 @@
 A dependency-free Python 3 installer for isolated Kimi and Z.ai profiles in
 Codex and Claude Code on macOS and Linux.
 
+> **Pay-as-you-go is untested.** Neither Kimi Platform nor Z.ai pay-as-you-go
+> profiles have been run with a real key; only the Coding Plans have been checked
+> against the live APIs.
+
 It prompts for:
 
 - Kimi, Z.ai, or both;
@@ -105,3 +109,17 @@ Create the key that matches your account type:
 | Z.ai pay-as-you-go | <https://z.ai/manage-apikey/apikey-list> |
 
 For the Z.ai Coding Plan, use the first Z.ai link, not **Standard API Key**.
+
+## Documentation
+
+- Kimi Code: [Codex](https://www.kimi.com/code/docs/en/third-party-tools/codex),
+  [Claude Code](https://www.kimi.com/code/docs/en/third-party-tools/claude-code)
+- Kimi Platform: [Codex](https://platform.kimi.ai/docs/guide/codex-kimi),
+  [Claude Code](https://platform.kimi.ai/docs/guide/claude-code-kimi),
+  [models](https://platform.kimi.ai/docs/models),
+  [list models API](https://platform.kimi.ai/docs/api/list-models)
+- Z.ai: [Codex](https://docs.z.ai/devpack/tool/codex),
+  [Claude Code](https://docs.z.ai/devpack/tool/claude),
+  [Coding Plan quick start](https://docs.z.ai/devpack/quick-start),
+  [API quick start](https://docs.z.ai/guides/overview/quick-start)
+- Codex: [`wire_api = "chat"` deprecation](https://github.com/openai/codex/discussions/7782)
