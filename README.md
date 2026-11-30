@@ -92,6 +92,16 @@ All endpoints are the global ones (`api.kimi.ai`, `api.moonshot.ai`,
 `api.z.ai`), not the mainland China ones.
 
 Z.ai supports the Responses and Anthropic endpoints required by the wrappers.
-For Coding Plan use, create the key under [Personal Coding Plan → My
-Plan](https://z.ai/manage-apikey/coding-plan/personal/my-plan), not **Standard
-API Key**.
+
+## API keys
+
+Create the key that matches your account type:
+
+| Account | Create a key at |
+|---|---|
+| Kimi Code (Coding Plan) | <https://www.kimi.ai/code/console> |
+| Kimi Platform (pay-as-you-go) | <https://platform.kimi.ai/console/api-keys> |
+| Z.ai Coding Plan | <https://z.ai/manage-apikey/coding-plan/personal/my-plan> |
+| Z.ai pay-as-you-go | <https://z.ai/manage-apikey/apikey-list> |
+
+For the Z.ai Coding Plan, use the first Z.ai link, not **Standard API Key**.
