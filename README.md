@@ -44,7 +44,9 @@ HOME="$test_home" bash -c '. "$HOME/.config/ai-providers/wrappers.sh"; claude-ki
 
 ## What it writes
 
-- `~/.config/ai-providers/keys.env` — owner-only API keys
+- `~/.config/ai-providers/kimi.env` / `zai.env` — owner-only API keys, each
+  loaded only inside that provider's `codex-*` and `claude-*`, never into your
+  shell
 - `~/.config/ai-providers/wrappers.sh` — `codex-kimi`, `claude-kimi`,
   `codex-zai`, and `claude-zai` where supported
 - `~/.codex/kimi.config.toml` / `~/.codex/zai.config.toml` and model catalogs
@@ -56,11 +58,11 @@ caches, and daemon state.
 ## Overwriting
 
 All questions come before any write. Existing files that would change are listed
-with a diff (never for `keys.env`) and need one confirmation; **No** is the
+with a diff (never for the `.env` key files) and need one confirmation; **No** is the
 default. Each is backed up as `<name>.bak.<UTC time>`. Identical files are left
 alone.
 
-- Installing one provider keeps the other's keys and wrappers.
+- Installing one provider leaves the other's key file and wrappers in place.
 - Extra tables in a Codex profile, such as `[tui]` and `[hooks.state]`, are kept.
   Other hand edits are replaced and show up in the diff.
 
