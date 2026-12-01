@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive macOS/Linux installer for Kimi and Z.ai Codex/Claude wrappers.
+"""Interactive macOS/Linux installer for Kimi, Z.ai and DeepSeek Codex/Claude wrappers.
 
 No third-party Python packages are required.  The installer intentionally keeps
 API keys out of shell rc files: they live in ~/.config/ai-providers/<provider>.env
@@ -31,6 +31,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 
 APP_DIR_NAME = "ai-providers"
+PROVIDERS = ("kimi", "zai", "deepseek")
 MARKER_START = "# >>> ai-providers wrappers >>>"
 MARKER_END = "# <<< ai-providers wrappers <<<"
 KIMI_MODELS_URL = "https://api.moonshot.ai/v1/models"
@@ -71,6 +72,22 @@ KIMI_PLATFORM_MODELS = {
     "kimi-k3.1-pro-highspeed": ("Kimi K3.1 Pro Highspeed", "Faster flagship.", "claude-opus-4-6"),
     "kimi-k3": ("Kimi K3", "Previous flagship.", "claude-sonnet-4-6"),
 }
+DEEPSEEK_MODELS_URL = "https://api.deepseek.com/models"
+# Used only if the key's model list is unavailable.
+DEEPSEEK_FALLBACK = (
+    ("deepseek-flash", 1048576, ("text", "image")),
+    ("deepseek-v4-pro", 1048576, ("text",)),
+)
+DEEPSEEK_SLOTS = {
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": ("deepseek-v4-pro",),
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": ("deepseek-flash",),
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": ("deepseek-flash",),
+    "CLAUDE_CODE_SUBAGENT_MODEL": ("deepseek-flash",),
+}
+DEEPSEEK_MODELS = {
+    "deepseek-flash": ("DeepSeek V4.1 Flash", "Everyday coding, multimodal.", "claude-sonnet-4-6"),
+    "deepseek-v4-pro": ("DeepSeek V4 Pro", "Flagship model.", "claude-opus-4-6"),
+}
 CLAUDE_COPY_EXCLUDES = {
     ".credentials.json",
     "history.jsonl",
@@ -102,9 +119,10 @@ class Installation:
     model: str
     context: int = 131072  # of the default model
     contexts: Tuple[Tuple[str, int], ...] = ()  # Coding Plan limits per model
-    listed: Tuple[Tuple[str, int, Tuple[str, ...]], ...] = ()  # Platform models
+    listed: Tuple[Tuple[str, int, Tuple[str, ...]], ...] = ()  # pay-as-you-go models
     no_codex: Tuple[str, ...] = ()  # models this key cannot use, per tool
     no_claude: Tuple[str, ...] = ()
+    search: bool = False  # DeepSeek's standalone Codex web search
 
 
 def die(message: str) -> None:
@@ -199,7 +217,7 @@ def prompt_key(label: str, url: str) -> str:
         print("The key cannot be empty.")
 
 
-def fetch_kimi_models(url: str, api_key: str) -> Dict[str, dict]:
+def fetch_models(url: str, api_key: str) -> Dict[str, dict]:
     """Models this key can use, or {} if they could not be listed."""
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {api_key}", "User-Agent": APP_DIR_NAME})
     try:
@@ -211,7 +229,7 @@ def fetch_kimi_models(url: str, api_key: str) -> Dict[str, dict]:
         return {}
 
 
-def choose_kimi_model(question: str, default: str, available: Dict[str, dict]) -> str:
+def choose_listed_model(question: str, default: str, available: Dict[str, dict]) -> str:
     if available:
         print("Models available to this key:\n  " + "\n  ".join(sorted(available)))
         if default not in available:
@@ -226,8 +244,8 @@ def choose_kimi_model(question: str, default: str, available: Dict[str, dict]) -
 
 
 def choose_kimi_coding(key: str) -> Installation:
-    available = fetch_kimi_models(KIMI_CODE_MODELS_URL, key)
-    model = choose_kimi_model("Kimi Coding Plan model", "k3.1-pro", available)
+    available = fetch_models(KIMI_CODE_MODELS_URL, key)
+    model = choose_listed_model("Kimi Coding Plan model", "k3.1-pro", available)
     contexts = tuple(
         (slug, available.get(slug, {}).get("context_length") or fallback)
         for slug, fallback in KIMI_CODE_CONTEXTS.items()
@@ -236,8 +254,8 @@ def choose_kimi_coding(key: str) -> Installation:
 
 
 def choose_kimi_api(key: str) -> Installation:
-    available = fetch_kimi_models(KIMI_MODELS_URL, key)
-    model = choose_kimi_model("Default Kimi Platform model", "kimi-k3.1-pro", available)
+    available = fetch_models(KIMI_MODELS_URL, key)
+    model = choose_listed_model("Default Kimi Platform model", "kimi-k3.1-pro", available)
 
     def limits(slug: str) -> Tuple[str, int, Tuple[str, ...]]:
         info = available.get(slug, {})
@@ -246,6 +264,22 @@ def choose_kimi_api(key: str) -> Installation:
 
     listed = tuple(limits(slug) for slug in [model] + sorted(set(available) - {model}))
     return Installation("kimi", "api", key, model, context=listed[0][1], listed=listed)
+
+
+def choose_deepseek(key: str) -> Installation:
+    available = fetch_models(DEEPSEEK_MODELS_URL, key)
+    model = choose_listed_model("Default DeepSeek model", "deepseek-flash", available)
+    known = {slug: (context, modalities) for slug, context, modalities in DEEPSEEK_FALLBACK}
+
+    def limits(slug: str) -> Tuple[str, int, Tuple[str, ...]]:
+        context, modalities = known.get(slug, (131072, ("text",)))
+        info = available.get(slug, {})
+        return slug, info.get("context_window") or context, tuple(info.get("input_modalities") or modalities)
+
+    others = sorted(set(available or known) - {model})
+    listed = tuple(limits(slug) for slug in [model] + others)
+    search = prompt_yes_no("Enable web search in Codex? (DeepSeek bills it per request; Codex 0.164+)", default=False)
+    return Installation("deepseek", "api", key, model, context=listed[0][1], listed=listed, search=search)
 
 
 def probe_model(url: str, api_key: str, model: str) -> Optional[bool]:
@@ -274,8 +308,8 @@ def probe_model(url: str, api_key: str, model: str) -> Optional[bool]:
 
 def check_access(item: Installation) -> Installation:
     """Find out which profile models the key can use, and pick a usable default."""
-    if item.provider == "kimi" and item.billing == "api":
-        return item  # already built from the key's own model list
+    if item.listed:
+        return item  # pay-as-you-go, already built from the key's own model list
     codex_url, claude_url, models = ACCESS_CHECKS[item.provider]
     # Without a check: FlashX is not on the Coding Plan's Responses endpoint.
     no_codex = ("glm-5.3-flashx",) if item.provider == "zai" and item.billing == "coding" else ()
@@ -300,13 +334,19 @@ def check_access(item: Installation) -> Installation:
     return replace(item, model=model, no_codex=no_codex, no_claude=no_claude)
 
 
+def prompt_providers() -> List[str]:
+    while True:
+        answer = input(f"Install wrappers for (all, or any of {', '.join(PROVIDERS)}) [all]: ").strip().lower()
+        names = set(re.split(r"[\s,+]+", answer or "all"))
+        if "all" in names:
+            return list(PROVIDERS)
+        if names <= set(PROVIDERS):
+            return [name for name in PROVIDERS if name in names]
+        print(f"Choose all, or any of: {', '.join(PROVIDERS)}")
+
+
 def choose_installations() -> List[Installation]:
-    providers = prompt_choice(
-        "Install wrappers for",
-        {"both": "Kimi + Z.ai", "kimi": "Kimi only", "zai": "Z.ai only"},
-        "both",
-    )
-    selected = ["kimi", "zai"] if providers == "both" else [providers]
+    selected = prompt_providers()
     result: List[Installation] = []
 
     if "kimi" in selected:
@@ -336,6 +376,9 @@ def choose_installations() -> List[Installation]:
         key = prompt_key(key_label, key_url)
         model = prompt_model("Default Z.ai model", "glm-5.4")
         result.append(Installation("zai", billing, key, model))
+
+    if "deepseek" in selected:
+        result.append(choose_deepseek(prompt_key("DeepSeek API key", "https://platform.deepseek.com/api_keys")))
 
     return [check_access(item) for item in result]
 
@@ -382,6 +425,19 @@ def kimi_platform_model(slug: str) -> Tuple[str, str, str]:
     return KIMI_PLATFORM_MODELS.get(slug, (slug, "Kimi model.", "claude-sonnet-4-6"))
 
 
+def deepseek_model(slug: str) -> Tuple[str, str, str]:
+    return DEEPSEEK_MODELS.get(slug, (slug, "DeepSeek model.", "claude-sonnet-4-6"))
+
+
+def listed_catalog(installation: Installation, describe) -> dict:
+    return {
+        "models": [
+            model_entry(slug, *describe(slug)[:2], context, modalities, priority)
+            for priority, (slug, context, modalities) in enumerate(installation.listed)
+        ]
+    }
+
+
 def without_unavailable(catalog: dict, installation: Installation) -> dict:
     return {"models": [m for m in catalog["models"] if m["slug"] not in installation.no_codex]}
 
@@ -424,13 +480,32 @@ enabled-reasoning-efforts = ["low", "high", "max"]
                 ]
             }
         else:
-            catalog = {
-                "models": [
-                    model_entry(slug, *kimi_platform_model(slug)[:2], context, modalities, priority)
-                    for priority, (slug, context, modalities) in enumerate(installation.listed)
-                ]
-            }
+            catalog = listed_catalog(installation, kimi_platform_model)
         return toml, without_unavailable(catalog, installation)
+
+    if provider == "deepseek":
+        # As in DeepSeek's Codex guide; without it only their server-side search
+        # works, and only on Pro.
+        warning = "suppress_unstable_features_warning = true\n" if installation.search else ""
+        features = "[features]\nstandalone_web_search = true\n\n" if installation.search else ""
+        supports = "supports_standalone_web_search = true\n" if installation.search else ""
+        toml = f'''# DeepSeek Pay-as-you-go profile; launch with: codex --profile deepseek
+model_provider = "deepseek"
+model = "{installation.model}"
+model_catalog_json = "~/.codex/deepseek.models.json"
+model_reasoning_effort = "high"
+{warning}
+{features}[model_providers.deepseek]
+name = "DeepSeek Pay-as-you-go"
+base_url = "https://api.deepseek.com"
+env_key = "DEEPSEEK_API_KEY"
+wire_api = "responses"
+requires_openai_auth = false
+{supports}
+[desktop]
+enabled-reasoning-efforts = ["low", "high", "max"]
+'''
+        return toml, listed_catalog(installation, deepseek_model)
 
     zai_name = "Z.ai Coding Plan" if installation.billing == "coding" else "Z.ai Pay-as-you-go"
     toml = f'''# {zai_name} profile; launch with: codex --profile zai
@@ -468,13 +543,25 @@ def keep_extra_tables(provider: str, generated: str, existing: str) -> str:
     """Carry over tables Codex or the user added ([tui], [hooks.state], ...)."""
     ours = {f"[model_providers.{provider}]", "[desktop]"}
     kept: List[str] = []
-    keeping = False
+    features: List[str] = []  # DeepSeek only: [features] is partly ours
+    table = ""
     for line in existing.splitlines():
         header = line.strip()
         if header.startswith("[") and header.endswith("]"):
-            keeping = header not in ours
-        if keeping:
+            table = header
+            if provider == "deepseek" and table == "[features]":
+                continue
+        if provider == "deepseek" and table == "[features]":
+            if header and not header.startswith("standalone_web_search"):
+                features.append(line)
+        elif table and table not in ours:
             kept.append(line)
+    if features:
+        extra = "\n".join(features)
+        if "[features]\n" in generated:
+            generated = generated.replace("[features]\n", f"[features]\n{extra}\n")
+        else:
+            kept = ["[features]", *features, ""] + kept
     if not kept:
         return generated
     return generated + "\n" + "\n".join(kept).rstrip() + "\n"
@@ -493,39 +580,57 @@ def claude_profile(provider: str, installation: Installation) -> dict:
     return profile
 
 
+def listed_claude_profile(
+    installation: Installation,
+    base_url: str,
+    preferred_slots: Dict[str, Tuple[str, ...]],
+    describe,
+    max_context: int,
+    max_compact: int,
+) -> dict:
+    contexts = {slug: context for slug, context, _ in installation.listed}
+    slots = {
+        slot: next((m for m in preferred if m in contexts), installation.model)
+        for slot, preferred in preferred_slots.items()
+    }
+    # One limit covers every slot, so the smallest of their models sets it.
+    limit = min([installation.context, max_context] + [contexts.get(m, installation.context) for m in slots.values()])
+    return {
+        "modelPicker": {
+            "replaceBuiltInOptions": True,
+            "options": [
+                {"model": slug, "label": name, "description": description, "behavesAs": behaves_as}
+                for slug, _, _ in installation.listed
+                for name, description, behaves_as in [describe(slug)]
+            ],
+        },
+        "env": {
+            "ENABLE_TOOL_SEARCH": "false",
+            "ANTHROPIC_BASE_URL": base_url,
+            "ANTHROPIC_MODEL": installation.model,
+            "ANTHROPIC_DEFAULT_FABLE_MODEL": slots["ANTHROPIC_DEFAULT_FABLE_MODEL"],
+            "ANTHROPIC_DEFAULT_OPUS_MODEL": installation.model,
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": slots["ANTHROPIC_DEFAULT_SONNET_MODEL"],
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": slots["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+            "CLAUDE_CODE_SUBAGENT_MODEL": slots["CLAUDE_CODE_SUBAGENT_MODEL"],
+            "CLAUDE_CODE_EFFORT_LEVEL": "high",
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(min(limit, max_compact)),
+            "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(limit),
+        },
+    }
+
+
 def full_claude_profile(provider: str, installation: Installation) -> dict:
     if provider == "kimi":
         if installation.billing == "api":
-            contexts = {slug: context for slug, context, _ in installation.listed}
-            slots = {
-                slot: next((m for m in preferred if m in contexts), installation.model)
-                for slot, preferred in KIMI_PLATFORM_SLOTS.items()
-            }
-            # One limit covers every slot, so the smallest of their models sets it.
-            limit = min([installation.context, 262144] + [contexts.get(m, installation.context) for m in slots.values()])
-            return {
-                "modelPicker": {
-                    "replaceBuiltInOptions": True,
-                    "options": [
-                        {"model": slug, "label": name, "description": description, "behavesAs": behaves_as}
-                        for slug, _, _ in installation.listed
-                        for name, description, behaves_as in [kimi_platform_model(slug)]
-                    ],
-                },
-                "env": {
-                    "ENABLE_TOOL_SEARCH": "false",
-                    "ANTHROPIC_BASE_URL": "https://api.moonshot.ai/anthropic",
-                    "ANTHROPIC_MODEL": installation.model,
-                    "ANTHROPIC_DEFAULT_FABLE_MODEL": slots["ANTHROPIC_DEFAULT_FABLE_MODEL"],
-                    "ANTHROPIC_DEFAULT_OPUS_MODEL": installation.model,
-                    "ANTHROPIC_DEFAULT_SONNET_MODEL": slots["ANTHROPIC_DEFAULT_SONNET_MODEL"],
-                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": slots["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
-                    "CLAUDE_CODE_SUBAGENT_MODEL": slots["CLAUDE_CODE_SUBAGENT_MODEL"],
-                    "CLAUDE_CODE_EFFORT_LEVEL": "high",
-                    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(min(limit, 200000)),
-                    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": str(limit),
-                },
-            }
+            return listed_claude_profile(
+                installation,
+                "https://api.moonshot.ai/anthropic",
+                KIMI_PLATFORM_SLOTS,
+                kimi_platform_model,
+                max_context=262144,
+                max_compact=200000,
+            )
         return {
             "modelPicker": {
                 "replaceBuiltInOptions": True,
@@ -550,6 +655,16 @@ def full_claude_profile(provider: str, installation: Installation) -> dict:
                 "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "262144",
             },
         }
+
+    if provider == "deepseek":
+        return listed_claude_profile(
+            installation,
+            "https://api.deepseek.com/anthropic",
+            DEEPSEEK_SLOTS,
+            deepseek_model,
+            max_context=1048576,
+            max_compact=786432,
+        )
 
     return {
         "modelPicker": {
@@ -674,6 +789,8 @@ def sync_claude_state(home: Path, destination: Path) -> None:
 def key_env_name(item: Installation) -> str:
     if item.provider == "zai":
         return zai_env_key(item)
+    if item.provider == "deepseek":
+        return "DEEPSEEK_API_KEY"
     return "KIMI_CODE_API_KEY" if item.billing == "coding" else "KIMI_API_KEY"
 
 
@@ -688,6 +805,7 @@ def previous_installations(wrappers: str) -> List[Installation]:
         "KIMI_API_KEY": ("kimi", "api"),
         "ZAI_CODING_PLAN_API_KEY": ("zai", "coding"),
         "ZAI_API_KEY": ("zai", "api"),
+        "DEEPSEEK_API_KEY": ("deepseek", "api"),
     }
     names = re.findall(r"\$\{(\w+):\?", wrappers)
     return [Installation(*billing[name], api_key="", model="") for name in names if name in billing]
@@ -856,9 +974,9 @@ def install(home: Path, add_rc: bool, shell_rc: Path) -> None:
     wrappers = home / ".config" / APP_DIR_NAME / "wrappers.sh"
     if add_rc:
         add_shell_source(shell_rc)
-        print(f"Wrappers are loaded from {shell_rc}")
+        print(f"New shells get the commands from {shell_rc}")
     else:
-        print("Wrappers were not added to a shell rc file.")
+        print("No shell rc file was changed.")
 
     print("\nInstalled wrappers:")
     for item in installations:
@@ -872,7 +990,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-shell-rc", action="store_true", help="Do not modify a shell rc file.")
     parser.add_argument("--shell-rc", type=Path, help="Explicit shell rc file to update.")
-    parser.add_argument("--sync-claude", choices=["kimi", "zai"], help="Refresh one isolated Claude state, then exit.")
+    parser.add_argument("--sync-claude", choices=PROVIDERS, help="Refresh one isolated Claude state, then exit.")
     args = parser.parse_args()
 
     if args.no_shell_rc and args.shell_rc:
@@ -887,7 +1005,7 @@ def main() -> None:
     add_rc = not args.no_shell_rc
     try:
         if add_rc and not args.shell_rc:
-            add_rc = prompt_yes_no(f"Load wrappers from {selected_rc}?", default=True)
+            add_rc = prompt_yes_no(f"Add the codex-* and claude-* commands to {selected_rc}?", default=True)
         install(home, add_rc, selected_rc)
     except (EOFError, KeyboardInterrupt):
         die("Aborted.")

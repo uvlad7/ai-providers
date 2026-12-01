@@ -1,18 +1,17 @@
 # AI Provider Wrapper Installer
 
-A dependency-free Python 3 installer for isolated Kimi and Z.ai profiles in
-Codex and Claude Code on macOS and Linux.
+A dependency-free Python 3 installer for isolated Kimi, Z.ai and DeepSeek
+profiles in Codex and Claude Code on macOS and Linux.
 
-> **Pay-as-you-go is untested.** Neither Kimi Platform nor Z.ai pay-as-you-go
-> profiles have been run with a real key; only the Coding Plans have been checked
-> against the live APIs.
+> **Kimi and Z.ai pay-as-you-go are untested.** Neither has been run with a real
+> key; the Coding Plans and DeepSeek have been checked against the live APIs.
 
 It prompts for:
 
-- Kimi, Z.ai, or both;
-- Coding Plan versus pay-as-you-go API usage;
+- Kimi, Z.ai, DeepSeek, or any combination;
+- Coding Plan versus pay-as-you-go API usage (DeepSeek is pay-as-you-go only);
 - an API key without echoing it to the terminal;
-- whether to load the generated wrappers from the appropriate shell rc file.
+- whether to add the `codex-*` and `claude-*` commands to your shell rc file.
 
 It uses the current shell when available; otherwise it defaults to `~/.zshrc`
 on macOS and `~/.bashrc` on Linux. It does not add keys to either rc file.
@@ -44,13 +43,13 @@ HOME="$test_home" bash -c '. "$HOME/.config/ai-providers/wrappers.sh"; claude-ki
 
 ## What it writes
 
-- `~/.config/ai-providers/kimi.env` / `zai.env` — owner-only API keys, each
+- `~/.config/ai-providers/kimi.env` / `zai.env` / `deepseek.env` — owner-only API keys, each
   loaded only inside that provider's `codex-*` and `claude-*`, never into your
   shell
 - `~/.config/ai-providers/wrappers.sh` — `codex-kimi`, `claude-kimi`,
-  `codex-zai`, and `claude-zai` where supported
-- `~/.codex/kimi.config.toml` / `~/.codex/zai.config.toml` and model catalogs
-- isolated Claude state in `~/.claude-kimi` / `~/.claude-zai`
+  `codex-zai`, `claude-zai`, `codex-deepseek`, and `claude-deepseek`
+- `~/.codex/<provider>.config.toml` and model catalogs
+- isolated Claude state in `~/.claude-<provider>`
 
 The Claude state copy deliberately excludes credentials, sessions, history,
 caches, and daemon state.
@@ -70,7 +69,7 @@ alone.
 
 For a new isolated state directory the installer either copies your `~/.claude`
 setup or starts empty. An existing directory is left untouched until you run
-`claude-kimi-sync` or `claude-zai-sync`.
+`claude-<provider>-sync`.
 
 Sync never deletes destination-only files, but **it does overwrite matching
 ones**, including `settings.json`. Symlinks are copied as symlinks. Credentials,
@@ -99,6 +98,15 @@ All endpoints are the global ones (`api.kimi.ai`, `api.moonshot.ai`,
 
 Z.ai supports the Responses and Anthropic endpoints required by the wrappers.
 
+DeepSeek bills a prepaid balance; its docs describe no subscription. Both
+profiles are built from `GET /models`, with `deepseek-flash` as the suggested
+default and the Fable slot on `deepseek-v4-pro`. DeepSeek ignores Codex's
+server-side web search for `deepseek-flash`, so the installer asks whether to
+enable its standalone Codex search (default **No**: it is
+[billed per request](https://api-docs.deepseek.com/quick_start/pricing/), needs
+Codex 0.164+ and uses a Codex feature still marked unstable). Claude Code's web
+search needs no setting.
+
 ## API keys
 
 Create the key that matches your account type:
@@ -109,6 +117,7 @@ Create the key that matches your account type:
 | Kimi Platform (pay-as-you-go) | <https://platform.kimi.ai/console/api-keys> |
 | Z.ai Coding Plan | <https://z.ai/manage-apikey/coding-plan/personal/my-plan> |
 | Z.ai pay-as-you-go | <https://z.ai/manage-apikey/apikey-list> |
+| DeepSeek (pay-as-you-go) | <https://platform.deepseek.com/api_keys> |
 
 For the Z.ai Coding Plan, use the first Z.ai link, not **Standard API Key**.
 
@@ -124,4 +133,8 @@ For the Z.ai Coding Plan, use the first Z.ai link, not **Standard API Key**.
   [Claude Code](https://docs.z.ai/devpack/tool/claude),
   [Coding Plan quick start](https://docs.z.ai/devpack/quick-start),
   [API quick start](https://docs.z.ai/guides/overview/quick-start)
+- DeepSeek: [Codex](https://api-docs.deepseek.com/quick_start/agent_integrations/codex/),
+  [Claude Code](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/),
+  [pricing](https://api-docs.deepseek.com/quick_start/pricing/),
+  [list models API](https://api-docs.deepseek.com/api/list-models/)
 - Codex: [`wire_api = "chat"` deprecation](https://github.com/openai/codex/discussions/7782)
