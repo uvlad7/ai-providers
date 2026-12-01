@@ -458,6 +458,7 @@ model = "{installation.model}"
 web_search = "live"
 model_catalog_json = "~/.codex/kimi.models.json"
 model_reasoning_effort = "high"
+service_tier = "default"  # these providers have no priority tier
 
 [model_providers.kimi]
 name = "{provider_name}"
@@ -494,6 +495,7 @@ model_provider = "deepseek"
 model = "{installation.model}"
 model_catalog_json = "~/.codex/deepseek.models.json"
 model_reasoning_effort = "high"
+service_tier = "default"  # these providers have no priority tier
 {warning}
 {features}[model_providers.deepseek]
 name = "DeepSeek Pay-as-you-go"
@@ -513,6 +515,7 @@ model_provider = "zai"
 model = "{installation.model}"
 model_catalog_json = "~/.codex/zai.models.json"
 model_reasoning_effort = "high"
+service_tier = "default"  # these providers have no priority tier
 
 [model_providers.zai]
 name = "{zai_name}"
